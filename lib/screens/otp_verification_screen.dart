@@ -52,6 +52,11 @@ class OtpVerificationScreen extends StatefulWidget {
 class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   String _code = '';
   bool _busy = false;
+
+  /// Bumped after a rejected code to swap in an empty, focused [OtpInput].
+  /// Left filled, every retyped digit would submit a half-corrected code and
+  /// burn one of the few attempts the backend allows.
+  int _attempt = 0;
   int _secondsLeft = 0;
   Timer? _timer;
 
@@ -96,7 +101,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     final error = await widget.onVerify(_code);
     if (!mounted) return;
     if (error != null) {
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _code = '';
+        _attempt++;
+      });
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(error)));
       return;
@@ -233,6 +242,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                       ),
                       const SizedBox(height: 28),
                       OtpInput(
+                        key: ValueKey(_attempt),
                         length: widget.length,
                         enabled: !_busy,
                         onChanged: (code) => setState(() => _code = code),
