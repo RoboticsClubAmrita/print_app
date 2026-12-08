@@ -23,8 +23,7 @@ class AppNotification {
 /// Outcome of paying for a single print job.
 ///
 /// Carries the amount the server actually charged — not the client's cached
-/// estimate — so callers totalling several payments cannot count a rolled-in
-/// balance more than once.
+/// estimate — so callers totalling several payments report what was paid.
 /// Where the guided demo has got to. Drives the demo rail's label and
 /// progress, so the user can always see what stage they are at and how much
 /// is left — the demo used to give no sense of position at all.
@@ -68,12 +67,10 @@ class AppState extends ChangeNotifier {
   String? selectedLocationName;
   List<Map<String, dynamic>> pricing = [];
   Map<String, dynamic>? publicConfig;
-  List<dynamic> penalties = [];
-  num outstandingDues = 0;
   final List<AppNotification> notifications = [];
 
   /// One-shot request for the shell to switch bottom-nav tabs (e.g. the
-  /// pending-dues popup's "Go to Billing"). The shell consumes it and resets
+  /// empty orders list's "new order" button). The shell consumes it and resets
   /// it to null, so the same tab can be requested again later.
   final ValueNotifier<int?> tabRequest = ValueNotifier<int?>(null);
 
@@ -129,8 +126,7 @@ class AppState extends ChangeNotifier {
 
   // ---------------- Business config ----------------
 
-  /// Displayable business rules (penalty rate/free window, scheduling
-  /// limits) — read live from the backend so nothing is guessed
+  /// Displayable business rules (scheduling limits) — read live from the backend so nothing is guessed
   /// client-side. Falls back to safe UI defaults on failure.
   Future<void> loadPublicConfig() async {
     try {
@@ -172,15 +168,15 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadUser(String userId) async {
-    final data = await ApiClient.getUser(userId);
-    user = AppUser(
-      id: (data['_id'] ?? userId).toString(),
-      name: (data['name'] ?? '').toString(),
-      email: (data['email'] ?? '').toString(),
-      phone: data['phone']?.toString(),
-      balance: (data['balance'] as num?) ?? 0,
-    );
+    user = _userFrom(await ApiClient.getUser(userId), userId);
   }
+
+  static AppUser _userFrom(Map<String, dynamic> data, String userId) => AppUser(
+        id: (data['_id'] ?? userId).toString(),
+        name: (data['name'] ?? '').toString(),
+        email: (data['email'] ?? '').toString(),
+        phone: data['phone']?.toString(),
+      );
 
   /// Returns null on success, or an error message.
   Future<String?> login(String email, String password) async {
@@ -262,8 +258,15 @@ class AppState extends ChangeNotifier {
         refreshToken: res['refreshToken']?.toString(),
       );
       await SessionStore.setRemember(remember: true);
-      await _loadUser(userId);
-      await refreshOrders();
+      // The verify response already carries the new account, and the code is
+      // now spent, so nothing past this point may turn success into an error.
+      final created = res['user'];
+      user = _userFrom(created is Map<String, dynamic> ? created : const {}, userId);
+      try {
+        await refreshOrders();
+      } catch (_) {
+        // A new account has no orders; the shell refreshes again anyway.
+      }
       await loadLocations();
       await loadPublicConfig();
       notifyListeners();
@@ -355,10 +358,9 @@ class AppState extends ChangeNotifier {
         .cast<Map<String, dynamic>>()
         .map(PrintOrder.fromJob)
         .toList();
-    // Show the new statuses now; penalties below can fail independently.
+    // Show the new statuses now; the work below can fail independently.
     notifyListeners();
     await _notifyStatusChanges();
-    await loadPenalties();
 
     // A document is sent only after its order is paid for, which leaves a
     // window where money has moved and the bytes are still here. If that
@@ -617,23 +619,6 @@ class AppState extends ChangeNotifier {
 
   int get totalSpent => paidOrders.fold(0, (sum, o) => sum + o.cost);
 
-  // ---------------- Penalties / outstanding dues ----------------
-
-  /// Loads the user's outstanding penalty ledger — the auditable list
-  /// backing the Billing tab's "Outstanding dues" card. Always reads
-  /// from the backend; never trusts a locally-cached total.
-  Future<void> loadPenalties() async {
-    if (user == null) return;
-    try {
-      final result = await ApiClient.getUserPenalties(user!.id);
-      penalties = result.penalties;
-      outstandingDues = result.totalOutstanding;
-      notifyListeners();
-    } catch (_) {
-      // Non-critical — the dues card just shows nothing until retried.
-    }
-  }
-
   /// Pays for a print job through Razorpay and then delivers its document.
   ///
   /// The two halves belong together: the PDF has been sitting on this device
@@ -655,9 +640,7 @@ class AppState extends ChangeNotifier {
 
     final created = await ApiClient.createPaymentOrder(order.jobId);
     // What the server actually prices this job at right now. It can be lower
-    // than `order.cost`, which is a snapshot from the last orders refresh: any
-    // outstanding balance rolled into that snapshot may since have been
-    // settled by another payment, and the server re-prices before charging.
+    // than `order.cost`, which is a snapshot from the last orders refresh.
     final chargedAmount = (created['amount'] as num?) ?? order.cost;
     final result = await RazorpayService.checkout(
       keyId: created['keyId'].toString(),
@@ -679,32 +662,6 @@ class AppState extends ChangeNotifier {
 
     await refreshOrders();
     return OrderPaymentResult(amountPaid: chargedAmount, uploadProblem: uploadProblem);
-  }
-
-  /// Pays off all outstanding dues directly (independent of any print
-  /// job) via Razorpay. Returns the paid amount on success.
-  Future<num> payOutstandingDues() async {
-    if (user == null) throw ApiException('You are not signed in');
-    final created = await ApiClient.createPenaltyOrder(user!.id);
-    final result = await RazorpayService.checkout(
-      keyId: created['keyId'].toString(),
-      orderId: created['orderId'].toString(),
-      amountInPaise: (created['amountInPaise'] as num).toInt(),
-      name: user?.name ?? 'PrintEase User',
-      description: 'Outstanding dues',
-      userEmail: user?.email,
-      userPhone: user?.phone,
-    );
-    await ApiClient.verifyPayment(
-      razorpayOrderId: result.orderId,
-      razorpayPaymentId: result.paymentId,
-      razorpaySignature: result.signature,
-    );
-    final paidAmount = (created['amount'] as num?) ?? 0;
-    await _loadUser(user!.id);
-    await loadPenalties();
-    notifyListeners();
-    return paidAmount;
   }
 
   // ---------------- Profile Edit ----------------

@@ -25,48 +25,7 @@ class BillingTab extends StatefulWidget {
 
 class BillingTabState extends State<BillingTab> {
   bool _paying = false;
-  bool _payingDues = false;
   bool _breakdownExpanded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    context.read<AppState>().loadPenalties();
-  }
-
-  Future<void> _payDues(AppState state) async {
-    if (_payingDues) return;
-    // The demo banner promises nothing is charged. This button opened real
-    // Razorpay regardless of demo mode, so it could take real money in the
-    // middle of a walkthrough that says it never would.
-    if (widget.demoMode) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Outstanding dues are not part of the demo — exit the demo to settle them.'),
-        ),
-      );
-      return;
-    }
-    setState(() => _payingDues = true);
-    try {
-      final paidAmount = await state.payOutstandingDues();
-      if (!mounted) return;
-      await showSuccessOverlay(
-        context,
-        title: 'Dues Cleared',
-        subtitle: '${rupees(paidAmount.round())} paid — you are all set.',
-        icon: Icons.account_balance_wallet_rounded,
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e is ApiException ? e.message : 'Payment failed')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _payingDues = false);
-    }
-  }
 
   Future<void> _payAllDue(AppState state) async {
     if (_paying) return;
@@ -97,9 +56,7 @@ class BillingTabState extends State<BillingTab> {
         final paid = await state.payForOrder(order);
         final problem = paid.uploadProblem;
         if (problem != null) undelivered.add('${order.fileName}: $problem');
-        // The amount the server charged, not this order's cached total: an
-        // outstanding balance is rolled into every unpaid order's snapshot,
-        // so summing those would report the same dues once per order.
+        // The amount the server charged, not this order's cached total.
         cleared += paid.amountPaid;
       }
       if (!mounted) return;
@@ -157,7 +114,7 @@ class BillingTabState extends State<BillingTab> {
           const FadeSlideIn(
             delay: Duration(milliseconds: 40),
             child: Text(
-              'Order-wise costs and dues',
+              'Order-wise costs and payments',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
           ),
@@ -166,13 +123,6 @@ class BillingTabState extends State<BillingTab> {
             delay: const Duration(milliseconds: 90),
             child: _statementCard(context, state, unpaid.length),
           ),
-          if (state.outstandingDues > 0) ...[
-            const SizedBox(height: 16),
-            FadeSlideIn(
-              delay: const Duration(milliseconds: 120),
-              child: _duesCard(state),
-            ),
-          ],
           if (unpaid.isNotEmpty) ...[
             const SizedBox(height: 26),
             FadeSlideIn(
@@ -361,76 +311,6 @@ class BillingTabState extends State<BillingTab> {
     );
   }
 
-  Widget _duesCard(AppState state) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded,
-                  size: 20, color: AppColors.warning),
-              const SizedBox(width: 8),
-              const Text(
-                'Outstanding Dues',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-              const Spacer(),
-              Text(
-                rupees(state.outstandingDues.round()),
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Storage fees from uncollected prints left in a stack past the '
-            'free window.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
-          ),
-          if (state.penalties.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            for (final p in state.penalties)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        (p['referenceId'] ?? 'Print job').toString(),
-                        style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                      ),
-                    ),
-                    Text(
-                      rupees((((p['amount'] as num?) ?? 0) - ((p['settledAmount'] as num?) ?? 0)).round()),
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: _payingDues ? null : () => _payDues(state),
-            child: _payingDues
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                  )
-                : const Text('Pay Dues'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _breakdownCard(PrintOrder o) {
     return Container(
       padding: const EdgeInsets.all(18),
@@ -507,18 +387,6 @@ class BillingTabState extends State<BillingTab> {
                     color: AppColors.textSecondary,
                   ),
                 ),
-                if (o.balanceApplied > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      '+ ${rupees(o.balanceApplied.round())} carried-over balance',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

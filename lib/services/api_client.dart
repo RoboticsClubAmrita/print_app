@@ -457,43 +457,14 @@ class ApiClient {
     return _unwrap(res) as Map<String, dynamic>;
   }
 
-  /// Creates a Razorpay order to pay off outstanding penalties directly,
-  /// independent of any print job (Billing tab "Pay Dues").
-  static Future<Map<String, dynamic>> createPenaltyOrder(String userId) async {
-    final res = await _send(() async => http.post(
-        _u('/payments/penalties/create-order'),
-        headers: await _headers(),
-        body: jsonEncode({'userId': userId}),
-        ));
-    return _unwrap(res) as Map<String, dynamic>;
-  }
-
   // ---------------- Business Config ----------------
 
-  /// Displayable business rules (penalty rate/free window, scheduling
-  /// limits) — read live from the backend so the app never guesses.
+  /// Displayable business rules (scheduling limits) — read live from the backend so the app never guesses.
   static Future<Map<String, dynamic>> getPublicConfig() async {
     final res = await _send(
       () async => http.get(_u('/config/public'), headers: await _headers()),
     );
     return _unwrap(res) as Map<String, dynamic>;
-  }
-
-  // ---------------- Penalties ----------------
-
-  /// Outstanding penalty line items for a user, plus the total owed —
-  /// backs the Billing tab's "Outstanding dues" card.
-  static Future<({List<dynamic> penalties, num totalOutstanding})> getUserPenalties(
-    String userId,
-  ) async {
-    final res = await _send(
-      () async => http.get(_u('/penalties/user/$userId'), headers: await _headers()),
-    );
-    final data = _unwrap(res) as Map<String, dynamic>;
-    return (
-      penalties: (data['penalties'] as List<dynamic>?) ?? [],
-      totalOutstanding: (data['totalOutstanding'] as num?) ?? 0,
-    );
   }
 
   static Future<void> requestEmailChange({

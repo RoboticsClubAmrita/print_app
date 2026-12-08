@@ -77,12 +77,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (_busy) return;
     final state = context.read<AppState>();
 
-    // Enforce outstanding dues before any collection OTP is generated.
-    if (state.outstandingDues > 0) {
-      await _showPendingDuesPopup(state);
-      return;
-    }
-
     setState(() => _busy = true);
     final String email;
     try {
@@ -132,24 +126,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             }
           },
         ),
-      ),
-    );
-  }
-
-  /// Premium blocker shown when the user still owes money: no OTP is generated
-  /// and the only action is to head to Billing. Dismissible only by tapping
-  /// outside (no close button, no timeout).
-  Future<void> _showPendingDuesPopup(AppState state) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogContext) => _PendingDuesDialog(
-        amount: state.outstandingDues,
-        onGoToBilling: () {
-          Navigator.of(dialogContext).pop();
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          state.requestTab(2);
-        },
       ),
     );
   }
@@ -573,24 +549,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _costRow('Rate charged', rateLabel(order.costPerPage, order.side)),
             _costRow('Print cost', rupees(order.basePrintCost.round())),
           ],
-          if (order.balanceApplied > 0) ...[
-            _costRow(
-              'Outstanding balance added',
-              rupees(order.balanceApplied.round()),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 4, bottom: 2),
-              child: Text(
-                'Carried over from uncollected prints left in a stack past '
-                'the free window — paying this invoice clears it.',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ),
-          ],
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10),
             child: Divider(height: 1, color: AppColors.border),
@@ -737,83 +695,5 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       case OrderStatus.failed:
         return const SizedBox.shrink();
     }
-  }
-}
-
-/// The pending-dues blocker card. Only "Go to Billing" acts; tapping the
-/// dimmed backdrop dismisses it.
-class _PendingDuesDialog extends StatelessWidget {
-  final num amount;
-  final VoidCallback onGoToBilling;
-
-  const _PendingDuesDialog({required this.amount, required this.onGoToBilling});
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.14),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.account_balance_wallet_rounded,
-                  color: AppColors.warning, size: 32),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Pending Dues',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'You have pending dues. Please complete the payment before '
-              'collecting your printed materials.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.5,
-                color: AppColors.textSecondary,
-              ),
-            ),
-            if (amount > 0) ...[
-              const SizedBox(height: 10),
-              Text(
-                'Outstanding: ${rupees(amount.round())}',
-                style:
-                    const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
-              ),
-            ],
-            const SizedBox(height: 22),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: onGoToBilling,
-                icon: const Icon(Icons.account_balance_wallet_outlined,
-                    size: 20),
-                label: const Text('Go to Billing'),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Tap outside to dismiss',
-              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

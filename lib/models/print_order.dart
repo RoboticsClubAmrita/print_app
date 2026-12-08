@@ -92,13 +92,8 @@ class PrintOrder {
   /// as opposed to the flat local estimate in `data/pricing.dart`.
   final num costPerPage;
 
-  /// `copies * totalPagesToPrint * costPerPage` — the cost of this job
-  /// alone, before any outstanding balance is rolled in.
+  /// `copies * totalPagesToPrint * costPerPage` — the cost of this job.
   final num basePrintCost;
-
-  /// Outstanding balance (e.g. uncollected-materials storage fees) that
-  /// the backend added on top of [basePrintCost] to make up [backendCost].
-  final num balanceApplied;
 
   final String colorMode; // BW | COLOR
   final String pageType; // A2 | A3 | A4
@@ -136,7 +131,6 @@ class PrintOrder {
     this.backendCost = 0,
     this.costPerPage = 0,
     this.basePrintCost = 0,
-    this.balanceApplied = 0,
     this.colorMode = 'BW',
     this.pageType = 'A4',
     this.selectedPages,
@@ -173,7 +167,6 @@ class PrintOrder {
       backendCost: (job['totalCost'] as num?) ?? 0,
       costPerPage: (job['costPerPage'] as num?) ?? 0,
       basePrintCost: (job['printCost'] as num?) ?? 0,
-      balanceApplied: (job['balanceApplied'] as num?) ?? 0,
       colorMode: (job['colorMode'] ?? 'BW').toString(),
       pageType: (job['pageType'] ?? 'A4').toString(),
       selectedPages: rawSelectedPages is List

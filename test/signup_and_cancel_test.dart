@@ -31,6 +31,9 @@ class FakeBackend {
   final List<http.Request> requests = [];
   String jobStatus = 'QUEUED';
 
+  /// Everything after the code is accepted fails, as on a dropped connection.
+  bool failAfterVerify = false;
+
   bool hit(String path) => requests.any((r) => r.url.path.endsWith(path));
 
   Future<http.Response> handle(http.Request req) async {
@@ -56,12 +59,13 @@ class FakeBackend {
         'token': 'access-1',
         'refreshToken': 'refresh-1',
         'userId': 'u1',
-        'user': {'_id': 'u1'},
+        'user': {'_id': 'u1', 'name': 'Deepa'},
       });
     }
     if (path.endsWith('/auth/register/resend')) {
       return _json(200, {'MESSAGE': 'sent', 'DATA': {}});
     }
+    if (failAfterVerify) return _json(500, {'MESSAGE': 'Internal Server Error'});
     if (path.endsWith('/users/u1')) {
       return _json(200, {
         'DATA': {'_id': 'u1', 'name': 'Deepa', 'email': 'cb.sc.u4cse1@cb.students.amrita.edu'},
@@ -82,9 +86,6 @@ class FakeBackend {
       }
       jobStatus = 'CANCELLED';
       return _json(200, {'MESSAGE': 'Print job cancelled successfully'});
-    }
-    if (path.endsWith('/penalties/user/u1')) {
-      return _json(200, {'DATA': {'penalties': [], 'totalOutstanding': 0}});
     }
     if (path.endsWith('/hardware/locations')) return _json(200, {'DATA': []});
     if (path.endsWith('/config/public')) return _json(200, {'DATA': {}});
@@ -139,6 +140,17 @@ void main() {
         expect(await SessionStore.token, 'access-1');
         expect(await SessionStore.refreshToken, 'refresh-1');
         expect(backend.hit('/auth/login'), isFalse);
+      });
+    });
+
+    test('an accepted OTP signs in even if loading the rest fails', () async {
+      backend.failAfterVerify = true;
+      await withBackend(() async {
+        final state = AppState();
+        // The account exists and the code is spent: reporting an error here
+        // would leave the user retrying a code that can never work again.
+        expect(await state.verifyRegistration('cb.sc.u4cse1', '1234'), isNull);
+        expect(state.user?.name, 'Deepa');
       });
     });
 
