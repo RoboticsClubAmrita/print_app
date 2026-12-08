@@ -660,7 +660,11 @@ class AppState extends ChangeNotifier {
     // Payment is what unlocks the upload — send the document now.
     final uploadProblem = await uploadDocumentFor(order.fileId);
 
-    await refreshOrders();
+    // The payment is settled. A failed refetch must not be reported as a
+    // failed payment, which would invite paying again.
+    await refreshOrders().catchError((Object e) {
+      debugPrint('Refresh after payment failed: $e');
+    });
     return OrderPaymentResult(amountPaid: chargedAmount, uploadProblem: uploadProblem);
   }
 
